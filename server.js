@@ -67,7 +67,6 @@ app.get('/api/weather', async (req, res) => {
       }
     };
 
-    // Save to cache
     cache[cacheKey] = { timestamp: Date.now(), payload };
 
     res.json(payload);
