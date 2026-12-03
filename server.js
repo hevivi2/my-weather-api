@@ -8,16 +8,24 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 
+const cache = {};
+const CACHE_TTL = 10 * 60 * 1000;
+
 function fetchJson(url) {
   return new Promise((resolve, reject) => {
-    https.get(url, (resp) => {
+    const options = {
+      headers: {
+        'User-Agent': 'MyWeatherAndroidApp/1.0'
+      }
+    };
+    https.get(url, options, (resp) => {
       let data = '';
       resp.on('data', (chunk) => { data += chunk; });
       resp.on('end', () => {
         try {
           resolve(JSON.parse(data));
         } catch (err) {
-          reject(new Error(`Invalid JSON from upstream: ${data.slice(0, 100)}`));
+          reject(new Error('City not found or invalid response'));
         }
       });
     }).on('error', (err) => {
@@ -28,33 +36,41 @@ function fetchJson(url) {
 
 app.get('/api/weather', async (req, res) => {
   const city = (req.query.city || 'Toronto').trim();
+  const cacheKey = city.toLowerCase();
+
+  if (cache[cacheKey] && Date.now() - cache[cacheKey].timestamp < CACHE_TTL) {
+    return res.json(cache[cacheKey].payload);
+  }
 
   try {
-    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
-    const geoData = await fetchJson(geoUrl);
+    const weatherUrl = `https://wttr.in/${encodeURIComponent(city)}?format=j1`;
+    const data = await fetchJson(weatherUrl);
 
-    if (!geoData.results || geoData.results.length === 0) {
+    if (!data.current_condition || !data.weather) {
       return res.status(404).json({ error: `City "${city}" not found` });
     }
 
-    const place = geoData.results[0];
+    const current = data.current_condition[0];
+    const today = data.weather[0];
+    const area = data.nearest_area && data.nearest_area[0];
 
-    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature&daily=temperature_2m_min,temperature_2m_max&timezone=auto`;
-    const weatherData = await fetchJson(weatherUrl);
+    const cityName = area ? area.areaName[0].value : city;
+    const countryName = area ? area.country[0].value : '';
 
-    if (!weatherData.current || !weatherData.daily) {
-      return res.status(502).json({ error: 'Unexpected response from Open-Meteo', raw: weatherData });
-    }
-
-    res.json({
-      location: `${place.name}, ${place.country}`,
+    const payload = {
+      location: countryName ? `${cityName}, ${countryName}` : cityName,
       weather: {
-        current_temp: weatherData.current.temperature_2m,
-        feels_like: weatherData.current.apparent_temperature,
-        min_temp: weatherData.daily.temperature_2m_min[0],
-        max_temp: weatherData.daily.temperature_2m_max[0]
+        current_temp: parseFloat(current.temp_C),
+        feels_like: parseFloat(current.FeelsLikeC),
+        min_temp: parseFloat(today.mintempC),
+        max_temp: parseFloat(today.maxtempC)
       }
-    });
+    };
+
+    // Save to cache
+    cache[cacheKey] = { timestamp: Date.now(), payload };
+
+    res.json(payload);
 
   } catch (error) {
     console.error('Weather API Error:', error);
