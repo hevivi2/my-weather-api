@@ -10,7 +10,6 @@ app.get('/api/weather', async (req, res) => {
   const city = (req.query.city || 'Toronto').trim();
 
   try {
-    // 1. Convert the city name into latitude & longitude
     const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
     const geoResponse = await fetch(geoUrl);
     const geoData = await geoResponse.json();
@@ -21,12 +20,10 @@ app.get('/api/weather', async (req, res) => {
 
     const place = geoData.results[0];
 
-    // 2. Fetch live current temperature, feels-like, and daily min/max from Open-Meteo
     const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature&daily=temperature_2m_min,temperature_2m_max&timezone=auto`;
     const weatherResponse = await fetch(weatherUrl);
     const weatherData = await weatherResponse.json();
 
-    // 3. Send back the exact JSON structure your Android app expects
     res.json({
       location: `${place.name}, ${place.country}`,
       weather: {
